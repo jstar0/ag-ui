@@ -118,8 +118,86 @@ class TestAguiMessagesToLangchain(unittest.TestCase):
         assert isinstance(result[0], ToolMessage)
         assert result[0].content == "42"
         assert result[0].tool_call_id == "tc1"
+        assert result[0].name is None
         # A tool result with no error maps to LangChain's default "success" status.
         assert result[0].status == "success"
+
+    def test_tool_messages_recover_names_by_call_id(self):
+        messages = [
+            AGUIAssistantMessage(
+                id="a1",
+                role="assistant",
+                tool_calls=[
+                    AGUIToolCall(
+                        id="tc1",
+                        type="function",
+                        function=AGUIFunctionCall(name="search", arguments="{}"),
+                    ),
+                    AGUIToolCall(
+                        id="tc2",
+                        type="function",
+                        function=AGUIFunctionCall(name="lookup", arguments="{}"),
+                    ),
+                ],
+            ),
+            AGUIToolMessage(
+                id="t2", role="tool", content="Not found", tool_call_id="tc2",
+                error="Not found",
+            ),
+            AGUIToolMessage(
+                id="t1", role="tool", content="42", tool_call_id="tc1",
+            ),
+        ]
+
+        result = agui_messages_to_langchain(messages)
+
+        assert result[1].name == "lookup"
+        assert result[1].tool_call_id == "tc2"
+        assert result[1].status == "error"
+        assert result[2].name == "search"
+        assert result[2].tool_call_id == "tc1"
+        assert result[2].status == "success"
+
+    def test_tool_message_recovers_name_from_earlier_history(self):
+        messages = [
+            AGUIAssistantMessage(
+                id="a1",
+                role="assistant",
+                tool_calls=[AGUIToolCall(
+                    id="tc1",
+                    type="function",
+                    function=AGUIFunctionCall(name="search", arguments="{}"),
+                )],
+            ),
+            AGUIAssistantMessage(id="a2", role="assistant", content="Waiting"),
+            AGUIToolMessage(
+                id="t1", role="tool", content="42", tool_call_id="tc1",
+            ),
+        ]
+
+        result = agui_messages_to_langchain(messages)
+
+        assert result[2].name == "search"
+
+    def test_tool_message_with_unmatched_call_id_has_no_name(self):
+        messages = [
+            AGUIAssistantMessage(
+                id="a1",
+                role="assistant",
+                tool_calls=[AGUIToolCall(
+                    id="tc1",
+                    type="function",
+                    function=AGUIFunctionCall(name="search", arguments="{}"),
+                )],
+            ),
+            AGUIToolMessage(
+                id="t1", role="tool", content="42", tool_call_id="missing",
+            ),
+        ]
+
+        result = agui_messages_to_langchain(messages)
+
+        assert result[1].name is None
 
     def test_tool_message_error_maps_to_status(self):
         # A client-reported tool failure must reach the model as an error, not a

@@ -1499,6 +1499,7 @@ def convert_agui_multimodal_to_langchain(
 
 def agui_messages_to_langchain(messages: List[AGUIMessage]) -> List[BaseMessage]:
     langchain_messages = []
+    tool_call_names: Dict[str, str] = {}
     # Reasoning AG-UI messages are display-only at the AG-UI layer, but
     # at the LangChain layer reasoning lives as a content block ON the assistant
     # AIMessage. To round-trip reasoning without loss (so a stateless client can
@@ -1579,6 +1580,7 @@ def agui_messages_to_langchain(messages: List[AGUIMessage]) -> List[BaseMessage]
                         "args": args,
                         "type": "tool_call",
                     })
+                    tool_call_names[tc.id] = tc.function.name
             # Fold any buffered reasoning blocks onto this assistant message.
             if pending_reasoning:
                 content = list(pending_reasoning)
@@ -1606,6 +1608,7 @@ def agui_messages_to_langchain(messages: List[AGUIMessage]) -> List[BaseMessage]
                 id=message.id,
                 content=message.content,
                 tool_call_id=message.tool_call_id,
+                name=tool_call_names.get(message.tool_call_id),
                 # Carry the AG-UI failure signal onto LangChain's tool-result status, so a
                 # client-reported tool failure is not delivered to the model as a success.
                 status="error" if message.error else "success",
